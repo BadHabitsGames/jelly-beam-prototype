@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#17123A">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Jelly Beam — prototype</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="game"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="hearts" class="hud-left"></div>
+      <div class="score-wrap">
+        <div id="score">0</div>
+        <div id="best">BEST 0</div>
+        <div id="tierLbl">TIER 1</div>
+      </div>
+      <div class="hud-right">
+        <button id="btnDebug" class="icon-btn small" title="Debug (D)">DBG</button>
+        <button id="btnPause" class="icon-btn" title="Pause (P)">❚❚</button>
+      </div>
+    </div>
+    <div id="toast"></div>
+
+    <!-- Start / attract -->
+    <section id="screenStart" class="screen start">
+      <h1 class="title"><span>JELLY</span><span>BEAM</span></h1>
+      <p class="tag">Flip the jellies. Paint the light.</p>
+      <div class="spacer"></div>
+      <div class="tap">Tap to play</div>
+      <div class="best-start">BEST <span id="bestStart">0</span></div>
+    </section>
+
+    <!-- Pause -->
+    <section id="screenPause" class="screen modal hidden">
+      <div class="panel">
+        <h2>PAUSED</h2>
+        <button id="btnResume" class="big">Resume</button>
+        <button id="btnRestart">Restart</button>
+        <button id="btnHome">Home</button>
+        <div class="toggles">
+          <label><input type="checkbox" id="optSound"> Sound</label>
+          <label><input type="checkbox" id="optHaptics"> Haptics</label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game over -->
+    <section id="screenOver" class="screen modal hidden">
+      <div class="panel">
+        <h2 class="over">OUT OF LIGHT</h2>
+        <div id="overScore">0</div>
+        <div id="overBest">BEST 0</div>
+        <div id="newBest" class="stamp hidden">NEW BEST</div>
+        <div id="overStats"></div>
+        <button id="btnAgain" class="big">Play Again</button>
+        <button id="btnOverHome">Home</button>
+      </div>
+    </section>
+
+    <!-- Debug overlay -->
+    <aside id="debug" class="hidden">
+      <div class="dbg-head">
+        <b>DEBUG</b>
+        <button id="btnDbgClose" class="icon-btn small">✕</button>
+      </div>
+      <pre id="dbgText"></pre>
+      <div class="dbg-row">
+        <button id="btnSpawnTarget">Spawn target (T)</button>
+        <button id="btnForceExpire">Force expire</button>
+        <button id="btnReplay">Copy replay link</button>
+      </div>
+      <div class="dbg-opts">
+        <label><input type="checkbox" id="optSolution"> Show solution (S)</label>
+        <label><input type="checkbox" id="optBold"> Bold colour-blind icons</label>
+        <label title="Open question Q2"><input type="checkbox" id="optZen"> Zen timers (tick only after a flip)</label>
+        <label title="Open question Q3"><input type="checkbox" id="optBrush"> Clear only the brush jelly</label>
+        <label title="Open question Q1"><input type="checkbox" id="optRegen"> +1 heart every 15 hits</label>
+        <label title="Open question Q8"><input type="checkbox" id="optFour"> Cap palette at 4 colours</label>
+      </div>
+      <details>
+        <summary>Tuning (GameTuning JSON)</summary>
+        <textarea id="tuningText" spellcheck="false"></textarea>
+        <div class="dbg-row">
+          <button id="btnApplyTuning">Apply &amp; restart</button>
+          <button id="btnResetTuning">Reset defaults</button>
+        </div>
+      </details>
+    </aside>
+  </div>
+
+  <script src="js/core.js"></script>
+  <script src="js/platform.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/view.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
