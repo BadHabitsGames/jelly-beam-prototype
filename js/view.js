@@ -82,7 +82,7 @@
       this.hintCell = null; this.solution = [];
       this.sparkAcc = 0;
       this.colourBlindBold = false;
-      this.lastHitJ = 0; this.spawnIdx = 0;
+      this.lastHitJ = 0; this.spawnIdx = 0; this.hitSeq = null;
       this.stars = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() * 1.4 + 0.4, p: Math.random() * 6.28 }));
       this.resize();
     }
@@ -177,24 +177,46 @@
             break;
           }
           case 'TargetHit': {
-            const J = e.J, path = e.path;
+            const cfg = s.cfg, J = e.J, path = e.path;
+            // distance along the beam (in cells) at every vertex
+            const pts = path.verts.map(v => this.vertPos(v));
+            const cum = [0];
+            for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) / this.cell);
+            const len = cum[cum.length - 1];
+            const T = Math.max(cfg.hitPulseMinMs, Math.min(cfg.hitPulseMaxMs, len / cfg.hitPulseCellsPerSec * 1000));
+            const popStart = T + cfg.popDelayMs;
+            this.hitSeq = { t0: this.now, T, popStart, J, path, pts, cum, len,
+              end: popStart + cfg.popStaggerMs * Math.max(0, J - 1) + 260 };
             this.lastHitJ = J; this.spawnIdx = 0;
-            this.frozen = { path, until: this.now + 100 + 40 * J };
+            this.frozen = { path, until: this.now + popStart + cfg.popStaggerMs * Math.max(0, J - 1) + 60 };
             this.setBeam(path, false);
-            const tv = this.targets.get(e.target.id);
-            if (tv) { tv.state = 'hit'; tv.stateT0 = this.now; }
-            const p = this.socketPos(e.target.socket), col = RGB[e.target.colour];
-            this.later(90, () => {
-              this.burst(p.x, p.y, col, 20, 3.2, 600, 2, 'shard');
-              this.ring(p.x, p.y, col);
+            // each jelly bumps as the pulse passes through it
+            const at = (d) => T * Math.pow(d / len, 1 / 1.25); // inverse of the pulse easing
+            path.verts.forEach((v, k) => {
+              if (k === 0 || k === path.verts.length - 1) return;
+              const j = this.jelly[s.board.idx(v.x, v.y)];
+              const p = pts[k], col = RGB[v.c];
+              this.later(at(cum[k]), () => {
+                if (j) this.impulse(j, 0.8);
+                this.burst(p.x, p.y, mix(col, WHITE, 0.4), 6, 1.8, 300, 0);
+                A.pop(Math.min(k - 1, 8), 0);
+              });
             });
-            this.bloomT0 = this.now;
-            this.shakeIt(0.05, 120);
-            A.chime(e.target.colour); Hp.medium();
+            // target swells while the pulse approaches, bursts on arrival
+            const tv = this.targets.get(e.target.id);
+            if (tv) { tv.state = 'hit'; tv.stateT0 = this.now + T - 80; }
+            const p = this.socketPos(e.target.socket), col = RGB[e.target.colour];
             const label = e.chain >= 2 ? `×${e.mult.toFixed(1).replace(/\.0$/, '')}` : '';
-            this.later(100, () => this.popups.push({ x: p.x, y: p.y, text: `+${e.delta}`, sub: label, col, t0: this.now }));
-            if (e.chain >= 2) A.whoosh(e.chain);
-            if (e.chain >= 3) Hp.pattern([10, 40, 10]);
+            this.later(T, () => {
+              this.burst(p.x, p.y, col, 24, 3.4, 650, 2, 'shard');
+              this.ring(p.x, p.y, col, 1.3);
+              this.bloomT0 = this.now;
+              this.shakeIt(0.06, 140);
+              A.chime(e.target.colour); Hp.medium();
+              this.popups.push({ x: p.x, y: p.y, text: `+${e.delta}`, sub: label, col, t0: this.now });
+              if (e.chain >= 2) A.whoosh(e.chain);
+              if (e.chain >= 3) Hp.pattern([10, 40, 10]);
+            });
             break;
           }
           case 'JelliesCleared':
@@ -202,19 +224,21 @@
               const j = this.jelly[c];
               if (!j) return;
               this.jelly[c] = undefined;
-              j.popAt = this.now + 100 + 40 * k;
+              const delay = this.hitSeq.popStart + s.cfg.popStaggerMs * k;
+              j.popAt = this.now + delay;
               this.popping.push(j);
-              this.later(100 + 40 * k, () => {
+              this.later(delay, () => {
                 const p = this.cellPos(c % s.W, (c / s.W) | 0);
                 this.burst(p.x, p.y, RGB[j.colour], 10, 3.5, 500, 4);
                 if (k < 4) Hp.light();
               });
-              A.pop(k, 100 + 40 * k);
+              A.pop(k, delay);
             });
             break;
           case 'JellySpawned': {
-            const base = e.wasCleared ? 100 + 40 * this.lastHitJ : 100;
-            const delay = base + 30 * this.spawnIdx++;
+            const hs = this.hitSeq;
+            const base = e.wasCleared ? hs.popStart + s.cfg.popStaggerMs * hs.J : hs.popStart;
+            const delay = base + s.cfg.spawnStaggerMs * this.spawnIdx++;
             const j = this.makeJelly(e.i, e.colour, e.orient, this.now + delay);
             this.jelly[e.i] = j;
             const p = this.cellPos(e.i % s.W, (e.i / s.W) | 0);
@@ -375,10 +399,15 @@
 
       // beam
       let inten = 1, beamPath = this.beam;
-      if (this.frozen) { beamPath = this.frozen.path; inten = 2.5 - 1.2 * clamp01((now - (this.frozen.until - 40 * this.lastHitJ - 100)) / 300); }
+      if (this.frozen) {
+        beamPath = this.frozen.path;
+        const el = now - this.hitSeq.t0, T = this.hitSeq.T;
+        inten = el < T ? 1.35 : 2.6 - 1.3 * clamp01((el - T) / 400);
+      }
       if (goT >= 0) inten = goT < 800 ? (Math.floor(goT / 133) % 2 ? 0.15 : 1) * (1 - goT / 800) : 0;
       if (beamPath && inten > 0) this.drawBeam(ctx, beamPath, inten);
 
+      if (this.frozen && goT < 0) this.drawPulse(ctx);
       this.drawTargets(ctx);
       this.drawHint(ctx);
       this.drawParticles(ctx);
@@ -525,6 +554,46 @@
       ctx.restore();
     }
 
+    /** Completion pulse: a bright packet of light travelling source -> target along the frozen beam. */
+    drawPulse(ctx) {
+      const hs = this.hitSeq; if (!hs) return;
+      const el = this.now - hs.t0;
+      if (el > hs.T + 60) return;
+      const c = this.cell, t = clamp01(el / hs.T);
+      const head = hs.len * Math.pow(t, 1.25); // eases in: accelerates into the target
+      const at = (d) => {
+        d = Math.max(0, Math.min(hs.len, d));
+        let k = 0;
+        while (k < hs.cum.length - 2 && hs.cum[k + 1] < d) k++;
+        const seg = hs.cum[k + 1] - hs.cum[k] || 1, u = (d - hs.cum[k]) / seg;
+        const a = hs.pts[k], b = hs.pts[k + 1];
+        return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, col: RGB[hs.path.verts[k].c] };
+      };
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      // lit trail behind the head: the part of the beam the pulse already crossed glows brighter
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let k = 0; k < hs.pts.length - 1 && hs.cum[k] < head; k++) {
+        const a = hs.pts[k], e = at(Math.min(head, hs.cum[k + 1]));
+        ctx.strokeStyle = css(mix(RGB[hs.path.verts[k].c], WHITE, 0.5), 0.55);
+        ctx.lineWidth = c * 0.16;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(e.x, e.y); ctx.stroke();
+      }
+      // comet tail
+      for (let n = 10; n >= 0; n--) {
+        const p = at(head - n * 0.12), r = c * (0.55 - n * 0.04);
+        ctx.globalAlpha = 0.9 * (1 - n / 11);
+        ctx.drawImage(glowSprite(mix(p.col, WHITE, 0.35)), p.x - r, p.y - r, 2 * r, 2 * r);
+      }
+      // head
+      const p = at(head);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(glowSprite(WHITE), p.x - c * 0.35, p.y - c * 0.35, c * 0.7, c * 0.7);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(p.x, p.y, c * 0.09, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
     drawTargets(ctx) {
       const c = this.cell, now = this.now, s = this.session;
       for (const tv of this.targets.values()) {
@@ -532,7 +601,7 @@
         const age = now - tv.stateT0;
         let scale = 1, alpha = 1;
         if (tv.state === 'spawn') { scale = outBack(clamp01(age / 250)); if (age > 300) tv.state = 'alive'; }
-        if (tv.state === 'hit') { scale = age < 80 ? 1 + 0.3 * outQuad(age / 80) : 1.3 * (1 - clamp01((age - 80) / 50)); }
+        if (tv.state === 'hit') { scale = age < 0 ? 1 + 0.06 * Math.sin(now / 60) : age < 80 ? 1 + 0.3 * outQuad(age / 80) : 1.3 * (1 - clamp01((age - 80) / 50)); }
         if (tv.state === 'expire') { scale = 1 - inBack(clamp01(age / 200)); alpha = 0.8; }
         const frac = clamp01(t.timeLeftMs / t.durationMs);
         const warnThr = s.warnThresholdMs(t);

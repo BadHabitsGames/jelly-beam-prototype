@@ -57,7 +57,7 @@
     }
     C.session = s;
     C.view.bind(s);
-    C.queue = []; C.lockUntil = 0; C.acc = 0; C.desync = 0;
+    C.queue = []; C.lockUntil = 0; C.acc = 0; C.desync = 0; C.scoreRevealAt = 0;
     C.state = 'playing';
     show('screenStart', false); show('screenOver', false); show('screenPause', false); show('hud', true);
     Save.set('lastSeed', s.seed);
@@ -106,6 +106,7 @@
   // ---------- input ----------
   function requestFlip(x, y) {
     if (C.state !== 'playing') return;
+    if (C.tuning.pauseTimersDuringHit && performance.now() < C.lockUntil) return; // hit sequence playing: ignore taps
     if (performance.now() < C.lockUntil || C.queue.length) {
       if (C.queue.length < 2) C.queue.push([x, y]);
       return;
@@ -135,7 +136,12 @@
     for (const e of ev) {
       switch (e.type) {
         case 'TargetHit':
-          C.lockUntil = performance.now() + C.tuning.hitLockMs;
+          C.lockUntil = performance.now() + (C.tuning.pauseTimersDuringHit
+            ? Math.max(C.tuning.hitLockMs, C.view.hitSeq ? C.view.hitSeq.end : 0)
+            : C.tuning.hitLockMs);
+          // the HUD score ticks up when the pulse reaches the target, not on the tap
+          C.scoreHeld = C.session.score - e.delta;
+          C.scoreRevealAt = performance.now() + (C.view.hitSeq ? C.view.hitSeq.T : 0);
           if (C.hintActive) { C.hintActive = false; Save.set('firstRunDone', true); }
           boardChanged = true;
           break;
@@ -174,10 +180,11 @@
   function updateHud(force) {
     const s = C.session;
     if (!s) return;
-    if (s.score !== lastScore || force) {
-      if (s.score !== lastScore && lastScore >= 0 && !force) pulse('score');
-      lastScore = s.score;
-      $('score').textContent = s.score.toLocaleString();
+    const shown = performance.now() < C.scoreRevealAt ? C.scoreHeld : s.score;
+    if (shown !== lastScore || force) {
+      if (shown !== lastScore && lastScore >= 0 && !force) pulse('score');
+      lastScore = shown;
+      $('score').textContent = shown.toLocaleString();
       $('best').textContent = 'BEST ' + Math.max(Save.get('best', 0), s.score).toLocaleString();
     }
     if (force) {
@@ -200,6 +207,7 @@
       C.acc += dt;
       let n = 0;
       const ev = [];
+      if (C.tuning.pauseTimersDuringHit && now < C.lockUntil) C.acc = 0; // timers freeze during the hit sequence
       while (C.acc >= DT && n++ < 8) { s.tick(DT, ev); C.acc -= DT; }
       if (n >= 8) C.acc = 0;
       dispatch(ev);
@@ -226,6 +234,7 @@
       $('overScore').textContent = Math.round(C.overScore * (1 - Math.pow(1 - t, 3))).toLocaleString();
     }
 
+    if (C.scoreRevealAt && now >= C.scoreRevealAt) { C.scoreRevealAt = 0; updateHud(); }
     C.view.update(dt);
     C.view.render();
     if (C.debug && now >= C.dbgNext) { C.dbgNext = now + 200; renderDebug(); }

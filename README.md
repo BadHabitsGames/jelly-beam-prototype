@@ -47,6 +47,13 @@ The BFS solver matches a brute-force solver on 300 boards.
 - The RNG is xoshiro128** seeded via splitmix32, instead of Pcg32. It is 32-bit friendly in JS. The board hash is 32-bit FNV-1a.
 - `refillAfterHit` adds a step: if clearing the path leaves the beam resting on a matching target, `fixAutoHit` places a redirecting jelly on the path. The spec only guards new placements, and the clear itself can cause an auto-hit.
 - A flip that leaves the beam on a target it was already resting on is not awarded (§5.1: "do not award it").
+- **The hit is a slower, readable sequence** instead of §8's 100 ms hold:
+  1. A completion pulse runs from the source along the whole beam, at 9 cells/s, clamped to 0.45–1.1 s.
+  2. Each jelly bumps and chimes as the pulse passes it.
+  3. The target bursts when the pulse arrives. The HUD score updates at that moment too.
+  4. The jellies pop in path order, 90 ms apart, and new ones spawn in after them.
+
+  Target timers freeze and taps are ignored while this plays. The timings live in the tuning JSON: `hitPulse*`, `popDelayMs`, `popStaggerMs`, `spawnStaggerMs`, `pauseTimersDuringHit`. The model still resolves the hit at once, so determinism is unaffected.
 
 ## Findings for the designer
 1. **`Absorbed` / `Looped` can never happen (§3, §11.5).** Mirrors are two-sided, so the reflection map is reversible. A beam would need a U-turn to come back into the source, and a 90° mirror can't make one. The test case "a path that returns into the source → Absorbed" can't be built. It was replaced with a check that this never occurs on 20k random boards. The guard code stays.

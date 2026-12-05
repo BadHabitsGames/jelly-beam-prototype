@@ -213,6 +213,13 @@
       { minHits: 50, maxTargets: 3, targetTimeMs: 10000, colours: 5, maxFlips: 2, preferDeepChance: 0.7, jellyCount: 15 },
     ],
     lastTierTimeStepMs: 500, lastTierTimeStepHits: 10, lastTierTimeFloorMs: 7000,
+    // Hit presentation (view + controller only; never affects the model)
+    hitPulseCellsPerSec: 9,      // completion pulse speed along the beam
+    hitPulseMinMs: 450, hitPulseMaxMs: 1100,
+    popDelayMs: 200,             // pause between target burst and the first jelly pop
+    popStaggerMs: 90,            // gap between jelly pops (path order)
+    spawnStaggerMs: 45,
+    pauseTimersDuringHit: true,  // target timers freeze and taps are ignored while the sequence plays
     // Open-question switches (§14)
     clearRule: 'path',   // Q3: 'path' = pop every jelly on the path, 'brush' = only the last (colouring) jelly
     maxColours: 5,       // Q8: cap palette size
